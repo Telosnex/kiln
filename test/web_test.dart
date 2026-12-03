@@ -281,32 +281,60 @@ void main() {
       expect(installed().existsSync(), isFalse);
     });
 
-    test('download: a source key mismatch fails', () async {
+    test('download: a source key mismatch installs throwing stubs', () async {
       await writeWebManifest(sourceKey: 'f' * 64);
-      await expectLater(
-        runWeb(),
-        throwsA(
-          isA<StateError>().having(
-            (e) => e.message,
-            'message',
-            allOf(contains('differ'), contains('web_build: local')),
-          ),
-        ),
+      final output = await runWeb();
+      final files = await installedFiles();
+      // The wasm is left out; each JavaScript file throws the reason.
+      expect(
+        files.keys,
+        unorderedEquals(['sub/module.mjs', 'fake_worker.mjs']),
+      );
+      for (final stub in files.values) {
+        expect(stub, contains('throw new Error('));
+        expect(stub, contains('fake_native'));
+        expect(stub, contains('web_build: local'));
+      }
+      expect(server.hits, isEmpty);
+      expect(
+        output.dependencies,
+        containsAll([
+          package.uri.resolve(webManifestPath),
+          package.uri.resolve('src/lib.c'),
+        ]),
+      );
+
+      // When the sources match again, the real files replace the stubs.
+      await writeWebManifest();
+      await runWeb();
+      expect((await installedFiles())['fake.wasm'], 'wasm bytes');
+      expect((await installedFiles())['fake_worker.mjs'], worker);
+    });
+
+    test('download: a changed hand-written file installs stubs', () async {
+      await writeWebManifest();
+      await writeFiles(package, {'lib/web/fake_worker.mjs': 'changed'});
+      final output = await runWeb();
+      expect(
+        (await installedFiles())['fake_worker.mjs'],
+        contains('web stamp'),
+      );
+      expect(
+        output.dependencies,
+        contains(package.uri.resolve('lib/web/fake_worker.mjs')),
       );
     });
 
-    test('download: a changed hand-written file fails', () async {
-      await writeWebManifest();
-      await writeFiles(package, {'lib/web/fake_worker.mjs': 'changed'});
+    test('the resolver still throws WebSourcesChangedError', () async {
+      final manifest = await writeWebManifest(sourceKey: 'f' * 64);
       await expectLater(
-        runWeb(),
-        throwsA(
-          isA<StateError>().having(
-            (e) => e.message,
-            'message',
-            contains('web stamp'),
-          ),
+        resolveWebFiles(
+          packageRoot: package.uri,
+          manifest: manifest,
+          mode: WebBuildMode.download,
+          cacheRoot: cache,
         ),
+        throwsA(isA<WebSourcesChangedError>()),
       );
     });
 
@@ -382,8 +410,34 @@ void main() {
       expect(installed().existsSync(), isFalse);
     });
 
-    test('an app without web/ fails with a web_root hint', () async {
+    test('an app without web/ installs nothing', () async {
+      // A native hot-reload run calls the hook like a web build.
+      await writeWebManifest(sourceKey: 'f' * 64);
+      await writeFiles(app, {'pubspec.yaml': 'name: app\n'});
+      await Directory(p.join(app.path, 'web')).delete(recursive: true);
+      final output = await runWeb();
+      expect(output.dependencies, isEmpty);
+      expect(Directory(p.join(app.path, 'web')).existsSync(), isFalse);
+      expect(server.hits, isEmpty);
+    });
+
+    test('a workspace without web/ in any member installs nothing', () async {
       await writeWebManifest();
+      await writeFiles(app, {
+        'pubspec.yaml': 'name: root\nworkspace:\n  - packages/app\n',
+        'packages/app/pubspec.yaml': 'name: app\n',
+      });
+      await Directory(p.join(app.path, 'web')).delete(recursive: true);
+      await runWeb();
+      expect(Directory(p.join(app.path, 'web')).existsSync(), isFalse);
+    });
+
+    test('a workspace member with web/ needs web_root', () async {
+      await writeWebManifest();
+      await writeFiles(app, {
+        'pubspec.yaml': 'name: root\nworkspace:\n  - packages/app\n',
+        'packages/app/web/index.html': '',
+      });
       await Directory(p.join(app.path, 'web')).delete(recursive: true);
       await expectLater(
         runWeb(),

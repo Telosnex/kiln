@@ -232,8 +232,14 @@ final class Kiln {
   /// Installs the web runtime files of the package into
   /// `<app>/web/kiln/<package>/` (ADR 002 D1, D2, D4).
   ///
-  /// Does nothing if the build requests code assets, or if the package has
-  /// no web.json and the user define web_build is not local. The user
+  /// Does nothing if the build requests code assets, if the package has
+  /// no web.json and the user define web_build is not local, or if the app
+  /// cannot build for the web ([mayBuildForWeb]). A native hot-reload run
+  /// also calls the hook without code assets, so this call can be one.
+  ///
+  /// If the package sources differ from the sources of its web files, it
+  /// installs JavaScript stubs that throw the reason ([staleWebStubs]), and
+  /// does not fail: a native run is not affected. The user
   /// defines web_build, web_build_dir and web_root control it. web_build and
   /// web_build_dir can also come from `<cache root>/defaults.json`, as
   /// native_build does; a web_build_dir there must be an absolute path.
@@ -250,26 +256,49 @@ final class Kiln {
     if (mode == WebBuildMode.download && !await manifestFile.exists()) {
       return;
     }
-    final localPath =
-        input.userDefines.path('web_build_dir') ??
-        _absoluteDefault(defaults, 'web_build_dir');
-    final set = await resolveWebFiles(
-      packageRoot: input.packageRoot,
-      manifest: await WebManifest.load(input.packageRoot),
-      mode: mode,
-      cacheRoot: cacheRoot,
-      localDirectory: localPath == null ? null : Directory.fromUri(localPath),
-      client: httpClient,
-      log: log,
-    );
-    final appRoot = switch (input.userDefines.path('web_root')) {
+    final webRoot = input.userDefines.path('web_root');
+    final appRoot = switch (webRoot) {
       final Uri path => Directory.fromUri(path),
       null => findAppRoot(input.outputDirectoryShared),
     };
+    if (webRoot == null && !mayBuildForWeb(appRoot)) {
+      log?.call('${appRoot.path} has no web/ directory: no web files');
+      return;
+    }
+    final destination = appWebDirectory(appRoot, input.packageName);
+    final lockDirectory = Directory(p.join(cacheRoot.path, 'locks'));
+    final localPath =
+        input.userDefines.path('web_build_dir') ??
+        _absoluteDefault(defaults, 'web_build_dir');
+    final manifest = await WebManifest.load(input.packageRoot);
+    final WebFileSet set;
+    try {
+      set = await resolveWebFiles(
+        packageRoot: input.packageRoot,
+        manifest: manifest,
+        mode: mode,
+        cacheRoot: cacheRoot,
+        localDirectory: localPath == null ? null : Directory.fromUri(localPath),
+        client: httpClient,
+        log: log,
+      );
+    } on WebSourcesChangedError catch (e) {
+      log?.call('Warning: ${e.message} Installed stubs that throw this.');
+      final installed = await installWebDirectory(
+        destination,
+        await staleWebStubs(manifest!, cacheRoot, input.packageName, e.message),
+        lockDirectory: lockDirectory,
+        log: log,
+      );
+      output.dependencies
+        ..addAll(e.dependencies)
+        ..addAll(installed.map((f) => f.uri));
+      return;
+    }
     final installed = await installWebDirectory(
-      appWebDirectory(appRoot, input.packageName),
+      destination,
       set.files,
-      lockDirectory: Directory(p.join(cacheRoot.path, 'locks')),
+      lockDirectory: lockDirectory,
       log: log,
     );
     output.dependencies

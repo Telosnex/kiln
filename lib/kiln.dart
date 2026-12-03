@@ -17,5 +17,9 @@ export 'src/runtime_file.dart' show RuntimeFile;
 export 'src/source_key.dart';
 export 'src/targets.dart';
 export 'src/web_install.dart'
-    show WebBuildMode, webInstallDirectoryName, devVersionFileName;
+    show
+        WebBuildMode,
+        WebSourcesChangedError,
+        webInstallDirectoryName,
+        devVersionFileName;
 export 'src/web_manifest.dart';

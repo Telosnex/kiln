@@ -50,6 +50,15 @@ These facts follow:
    `isolated/web_asset_server.dart:535` reads `web/` from disk for each
    request. A web build gives the hook an empty `buildAssetTypes` list.
    Native builds request code assets (ADR 001).
+
+   The probe did not run `flutter run` on a native device. A native
+   hot-reload run also calls the hooks with an empty list: `run_hot.dart`
+   updates the dev file system with `runHooks()`, and
+   `hook_runner_native.dart` requests no code assets (Flutter 3.50, and
+   master on 2026-12-02). The input is byte-identical to the input of
+   `flutter run -d chrome`, which uses the same call. No environment
+   variable reaches a hook. `flutter build`, and `flutter run` in profile
+   or release mode or with `--no-hot`, do not make the call.
 3. **The fonnx web runtime in Telosnex is old.** Telosnex `web/` holds hand
    copies. `whisper_worker.js` imports ORT 1.17.1. Five other workers import
    ORT 1.21.0. `minishlab_worker.js` imports ORT 1.19.0 from
@@ -128,10 +137,15 @@ D2: The hook writes web files only when the build requests no code assets
     hook replaces the directory of its package as a whole: it writes to a
     temporary directory beside it, then renames it. It declares each file
     that it writes, and web.json, as hook dependencies.
+    The hook writes nothing when the app has no web/ directory and is not
+    a pub workspace with a member that has one. The same call comes from a
+    native hot-reload run (§1.2), so it is not always a web build.
     Because: R1. The declared dependencies make the hook run again when a
-    file is deleted or changed (§1.2).
+    file is deleted or changed (§1.2). Flutter does not build for the web
+    without web/.
     Instead of: a check of buildAssetTypes for a web type. A web build
-    sends an empty list (§1.2).
+    sends an empty list (§1.2). Instead of: failing without web/. Every
+    native hot-reload run of an app without web support failed.
 
 D3: The command `release --web <dir>` adds the web files to the native
     release. It hashes each generated file in <dir>, uploads it to
@@ -151,8 +165,10 @@ D4: The hook gets the generated files in one of two modes, set by the user
     define web_build:
     - download (default): it downloads each file from the release in
       web.json, into the kiln cache, and verifies its SHA-256.
-      If the web.json source key differs from the local source key, the
-      hook fails with a message that names the mismatch.
+      If the web.json source key differs from the local source key, or a
+      hand-written file differs from its entry, the hook installs stubs:
+      each JavaScript file of web.json throws an Error that names the
+      mismatch, and the other files are left out. The hook does not fail.
     - local: it copies the files from the directory in the user define
       web_build_dir, which holds the generated files at their web.json
       names. It does not verify hashes.
@@ -161,7 +177,13 @@ D4: The hook gets the generated files in one of two modes, set by the user
     Because: R5 (download), R8 (local)
     Instead of: an automatic local build when the keys differ, as native
     mode auto does. A web build needs Emscripten, which a web developer
-    does not have (NG2).
+    does not have (NG2). Instead of: failing the hook on a mismatch. The
+    call can come from a native hot-reload run (§1.2), which the mismatch
+    does not affect. A failure there stopped every native run of a package
+    author with changed sources. Cost: a web build with changed sources
+    succeeds, and the page fails when it loads the runtime. Only a package
+    author has changed sources: a published package matches its web.json
+    (kiln:check).
 
 D5: The package source key (ADR 001 D3) covers the web build inputs. Each
     package removes its web build scripts from source_excludes.txt and keeps
@@ -563,6 +585,10 @@ Ranked by irreversibility.
   the app drew its first frame. Each installed file loaded with `?v=` and
   the correct MIME type. fonnx Whisper tiny loaded from blob URLs and ran
   one encode and one decode step. No request to `native_prebuilt/` failed.
+- 2026-12-02: A native hot-reload `flutter run` calls the hooks like a web
+  build (§1.2). It failed for an app without web/, and for a package author
+  whose sources differ from web.json (fllama_cpp, macOS). D2: no web/ means
+  no install. D4: a mismatch installs throwing stubs instead of failing.
 
 ### C. fonnx Whisper cutover: open items
 
