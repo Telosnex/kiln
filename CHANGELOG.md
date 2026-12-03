@@ -1,3 +1,10 @@
+## 1.0.1
+
+- `installWeb` no longer fails a native `flutter run`. In hot-reload mode, Flutter also calls the hooks with no code assets after a native build, the same call as a web debug run (ADR 002 §1.2).
+  - An app without a `web/` directory, and not a pub workspace with a member that has one, gets no web files.
+  - When the package sources differ from `web.json` (the source key, or a hand-written file), the hook installs stubs instead of failing: each JavaScript file throws an Error with the reason, and the other files are left out. A web page then fails when it loads the runtime, with the message the hook used to fail with. Only a package author with changed sources sees this.
+- `WebSourcesChangedError`, a `StateError`, reports that mismatch from `resolveWebFiles`.
+
 ## 1.0.0
 
 - The source key leaves out the `version` and `description` fields of `pubspec.yaml`, and the `NOTICES` file. A release that changes only these, or docs, needs no new native build. Every source key changes, so each package needs one new native release with kiln 1.0.0.
