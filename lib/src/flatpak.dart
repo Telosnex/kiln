@@ -210,8 +210,11 @@ Future<List<Map<String, Object?>>> _prebuiltSources(
       final url = file['url'] as String;
       final download = file['downloadSha256'] as String;
       final lower = Uri.parse(url).path.toLowerCase();
-      if (file['archiveEntry'] != null) {
-        // The hook extracts the entry from <cache>/<downloadSha256>/<name>.
+      if (file['archiveEntry'] != null ||
+          (lower.endsWith('.gz') && package.tool == kilnTool)) {
+        // The hook extracts the entry, or gunzips the file, from
+        // <cache>/<downloadSha256>/<file name of the URL> (kiln 1.0.2+ for
+        // a .gz file).
         sources.add({
           'type': 'file',
           'only-arches': [arch],
@@ -220,6 +223,7 @@ Future<List<Map<String, Object?>>> _prebuiltSources(
           'dest': '$cache/$download',
         });
       } else if (lower.endsWith('.gz')) {
+        // native_prebuilt looks for a .gz download only as the decoded file.
         final sha = file['sha256'] as String;
         final name = file['name'] as String;
         final staged = '.kiln_downloads/$download.gz';

@@ -383,8 +383,10 @@ files that changed. fllama has 3,475 files and 177 MB, which take 1.7 s to
 hash. The commands always hash every file.
 
 Cache: `<user cache>/kiln/<sha256>/<file name>`, with the lock
-`<sha256>.lock` next to it. A downloaded archive is at
-`<user cache>/kiln/<downloadSha256>/<file name>`. `<user cache>`
+`<sha256>.lock` next to it. A downloaded archive, or `.gz` file with a
+`downloadSha256`, is at `<user cache>/kiln/<downloadSha256>/<file name>`
+(a `.gz` file since 1.0.2). A build without network can place the download
+there. `<user cache>`
 is `%LOCALAPPDATA%` on Windows, `~/Library/Caches` on macOS, and
 `$XDG_CACHE_HOME` or `~/.cache` on Linux. hooks_runner does not pass
 XDG_CACHE_HOME to hooks, so a hook on Linux uses `~/.cache`.

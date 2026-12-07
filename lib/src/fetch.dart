@@ -80,9 +80,11 @@ var _unique = 0;
 /// and renamed into place. [destination] never holds a file with another
 /// SHA-256 when this returns or throws (ADR 001 I7).
 ///
-/// [archiveCache] keeps downloaded archives at
-/// `<archiveCache>/<downloadSha256>/<file name>`, so several entries of one
-/// archive download once. Without it, archives are deleted after extraction.
+/// [archiveCache] keeps downloaded archives, and `.gz` files that have a
+/// [FetchSpec.downloadSha256], at `<archiveCache>/<downloadSha256>/<file name>`,
+/// so several entries of one archive download once, and a file placed there
+/// beforehand (for example by an offline build) is used without a download.
+/// Without it, downloads are deleted after decoding.
 Future<File> fetchVerified(
   FetchSpec spec,
   File destination, {
@@ -162,47 +164,50 @@ Future<File> _fetchVerified(
         }
         await download(partial, spec.sha256);
       case _Encoding.gzip:
-        temporaryDownload = File('${destination.path}.$unique.download');
-        await download(temporaryDownload, spec.downloadSha256);
-        await temporaryDownload
-            .openRead()
-            .transform(gzip.decoder)
-            .pipe(partial.openWrite());
       case _Encoding.zip:
       case _Encoding.tarGzip:
-        final File archive;
-        if (archiveCache == null) {
-          archive = temporaryDownload = File(
+        final digest = spec.downloadSha256;
+        final File downloaded;
+        if (archiveCache == null || digest == null) {
+          // A .gz without downloadSha256 cannot be found in the cache by
+          // digest, so it is downloaded each time.
+          downloaded = temporaryDownload = File(
             '${destination.path}.$unique.download',
           );
-          await download(archive, spec.downloadSha256);
+          await download(downloaded, digest);
         } else {
-          final digest = spec.downloadSha256!;
-          archive = File(
+          downloaded = File(
             p.join(archiveCache.path, digest, _fileNameOf(spec.url)),
           );
           await withFileLock(
             File(p.join(archiveCache.path, '$digest.lock')),
             () async {
-              if (await archive.exists() &&
-                  await sha256OfFile(archive) == digest) {
+              if (await downloaded.exists() &&
+                  await sha256OfFile(downloaded) == digest) {
                 return;
               }
-              await archive.parent.create(recursive: true);
-              final archivePartial = File('${archive.path}.$unique.partial');
+              await downloaded.parent.create(recursive: true);
+              final cachePartial = File('${downloaded.path}.$unique.partial');
               try {
-                await download(archivePartial, digest);
-                if (await archive.exists()) await archive.delete();
-                await archivePartial.rename(archive.path);
+                await download(cachePartial, digest);
+                if (await downloaded.exists()) await downloaded.delete();
+                await cachePartial.rename(downloaded.path);
               } finally {
-                if (await archivePartial.exists()) {
-                  await archivePartial.delete();
+                if (await cachePartial.exists()) {
+                  await cachePartial.delete();
                 }
               }
             },
           );
         }
-        await _extract(archive, encoding, spec, partial);
+        if (encoding == _Encoding.gzip) {
+          await downloaded
+              .openRead()
+              .transform(gzip.decoder)
+              .pipe(partial.openWrite());
+        } else {
+          await _extract(downloaded, encoding, spec, partial);
+        }
     }
 
     final actual = await sha256OfFile(partial);

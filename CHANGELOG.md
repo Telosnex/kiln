@@ -1,3 +1,8 @@
+## 1.0.2
+
+- `fetchVerified` keeps a `.gz` download that has a `downloadSha256` in `archiveCache`, at `<archiveCache>/<downloadSha256>/<file name>`, as it does for archives. A `.gz` placed there beforehand is used without a download, so a build without network (Flatpak) can give a pinned `.gz` as is. A changed decoded file is decoded again from the cached download.
+- `dart run kiln:flatpak` places a prebuilt `.gz` file of a kiln package there, instead of writing the decoded file into the cache with a shell command. Packages that still use native_prebuilt keep the old placement.
+
 ## 1.0.1
 
 - `installWeb` no longer fails a native `flutter run`. In hot-reload mode, Flutter also calls the hooks with no code assets after a native build, the same call as a web debug run (ADR 002 §1.2).

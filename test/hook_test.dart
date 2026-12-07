@@ -173,7 +173,7 @@ void main() {
     expect(built, isTrue);
   });
 
-  test('I1: a changed cache entry is downloaded again', () async {
+  test('I1: a changed cache entry is replaced', () async {
     await writeManifest();
     await run();
     final entry = File(
@@ -182,6 +182,18 @@ void main() {
     await entry.writeAsString('changed');
     final (output, _, _) = await run();
     expect(await bundled(output), 'prebuilt dylib');
+    // Decoded again from the download kept in the cache.
+    expect(server.hits['macos-arm64-libfake.dylib.gz'], 1);
+
+    // A changed download in the cache is downloaded again too.
+    final download = File(
+      p.join(cache.path, sha256OfBytes(gz), 'macos-arm64-libfake.dylib.gz'),
+    );
+    expect(await download.exists(), isTrue);
+    await download.writeAsString('changed');
+    await entry.writeAsString('changed');
+    final (again, _, _) = await run();
+    expect(await bundled(again), 'prebuilt dylib');
     expect(server.hits['macos-arm64-libfake.dylib.gz'], 2);
   });
 

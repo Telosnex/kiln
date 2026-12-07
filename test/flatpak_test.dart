@@ -85,14 +85,25 @@ void main() {
     );
 
     final prebuilt = await flatpakSources(packages, const FlatpakOptions());
+    // kiln reads a .gz download from <cache>/<downloadSha256>/<file name>;
+    // native_prebuilt only finds the decoded file.
+    expect(
+      [
+        for (final s in prebuilt)
+          if (s['type'] == 'file' && s['dest-filename'] == null)
+            '${s['dest']}/${p.posix.basename(s['url'] as String)}',
+      ],
+      [
+        'home/.cache/kiln/$_download/libnew_pkg.so.gz',
+        'home/.cache/kiln/$_download/libplain_pkg.so.gz',
+      ],
+    );
     final commands = [
       for (final s in prebuilt)
         if (s['type'] == 'shell') ...(s['commands'] as List).cast<String>(),
     ];
     expect(commands, [
-      contains('home/.cache/kiln/$_sha/libnew_pkg.so'),
       contains('home/.cache/native_prebuilt/$_sha/libold_pkg.so'),
-      contains('home/.cache/kiln/$_sha/libplain_pkg.so'),
     ]);
   });
 

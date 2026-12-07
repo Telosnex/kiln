@@ -165,6 +165,90 @@ void main() {
     expect(server.hits['x.aar'], 1);
   });
 
+  test('keeps a .gz download in the cache and reuses it', () async {
+    server.files['lib.so.gz'] = gz;
+    final cache = await tempDir();
+    final spec = FetchSpec(
+      url: server.url('lib.so.gz'),
+      sha256: contentSha,
+      downloadSha256: gzSha,
+    );
+    final first = await fetchVerified(
+      spec,
+      File(p.join(dir.path, 'a', 'lib.so')),
+      archiveCache: cache,
+    );
+    expect(await first.readAsBytes(), content);
+    final cached = File(p.join(cache.path, gzSha, 'lib.so.gz'));
+    expect(await cached.readAsBytes(), gz);
+    final second = await fetchVerified(
+      spec,
+      File(p.join(dir.path, 'b', 'lib.so')),
+      archiveCache: cache,
+    );
+    expect(await second.readAsBytes(), content);
+    expect(server.hits['lib.so.gz'], 1);
+    expect(leftovers(), isEmpty);
+  });
+
+  test('uses a .gz placed in the cache without a download', () async {
+    // As an offline build (Flatpak) places a pinned download.
+    final cache = await tempDir();
+    File(p.join(cache.path, gzSha, 'lib.so.gz'))
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(gz);
+    final file = await fetchVerified(
+      FetchSpec(
+        url: server.url('lib.so.gz'),
+        sha256: contentSha,
+        downloadSha256: gzSha,
+      ),
+      File(p.join(dir.path, 'lib.so')),
+      archiveCache: cache,
+    );
+    expect(await file.readAsBytes(), content);
+    expect(server.hits['lib.so.gz'], isNull);
+  });
+
+  test('replaces a changed .gz in the cache', () async {
+    server.files['lib.so.gz'] = gz;
+    final cache = await tempDir();
+    final cached = File(p.join(cache.path, gzSha, 'lib.so.gz'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync('changed');
+    final file = await fetchVerified(
+      FetchSpec(
+        url: server.url('lib.so.gz'),
+        sha256: contentSha,
+        downloadSha256: gzSha,
+      ),
+      File(p.join(dir.path, 'lib.so')),
+      archiveCache: cache,
+    );
+    expect(await file.readAsBytes(), content);
+    expect(await cached.readAsBytes(), gz);
+    expect(server.hits['lib.so.gz'], 1);
+  });
+
+  test('a .gz without downloadSha256 does not use the cache', () async {
+    server.files['lib.so.gz'] = gz;
+    final cache = await tempDir();
+    final spec = FetchSpec(url: server.url('lib.so.gz'), sha256: contentSha);
+    await fetchVerified(
+      spec,
+      File(p.join(dir.path, 'a', 'lib.so')),
+      archiveCache: cache,
+    );
+    await fetchVerified(
+      spec,
+      File(p.join(dir.path, 'b', 'lib.so')),
+      archiveCache: cache,
+    );
+    expect(server.hits['lib.so.gz'], 2);
+    expect(cache.listSync(), isEmpty);
+    expect(leftovers(), isEmpty);
+  });
+
   test('archives need archiveEntry and downloadSha256', () {
     expect(
       () => fetchVerified(
